@@ -12,6 +12,23 @@ dist
 dist-ssr
 *.local
 
+# Python virtual environments & cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Node / React dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Captured packet exports & editor files
+os-capture-*.json
+*.pcap
+.vscode/
+.DS_Store
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
