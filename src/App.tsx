@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 
 type ProtocolType = 'HTTPS' | 'QUIC' | 'TCP' | 'UDP' | 'DNS' | 'ICMP' | 'ARP' | 'OTHER';
 type Severity = 'normal' | 'warning' | 'error';
