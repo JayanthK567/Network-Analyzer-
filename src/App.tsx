@@ -4,6 +4,12 @@ type ProtocolType = 'HTTPS' | 'QUIC' | 'TCP' | 'UDP' | 'DNS' | 'ICMP' | 'ARP' | 
 type Severity = 'normal' | 'warning' | 'error';
 type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 
+interface DiagnosticInfo {
+  title: string;
+  cause: string;
+  hint: string;
+}
+
 interface Packet {
   id: number;
   timestamp: string;
@@ -15,6 +21,7 @@ interface Packet {
   protocol: ProtocolType;
   length: number;
   severity: Severity;
+  diagnostic?: DiagnosticInfo | null;
   info: string;
   headers: Record<string, string>;
   rawBytes: number[];
@@ -108,7 +115,6 @@ export default function App() {
     };
   }, []);
 
-  // Initial WebSocket connection + auto-reconnect loop
   useEffect(() => {
     connectWebSocket();
     const reconnectTimer = setInterval(() => {
@@ -123,7 +129,6 @@ export default function App() {
     };
   }, [connectWebSocket]);
 
-  // 1-second throughput sampler
   useEffect(() => {
     const ticker = setInterval(() => {
       const kbps = Number((secondBytesRef.current / 1024).toFixed(2));
@@ -155,6 +160,8 @@ export default function App() {
           pkt.destination.toLowerCase().includes(q) ||
           pkt.info.toLowerCase().includes(q) ||
           pkt.protocol.toLowerCase().includes(q) ||
+          (pkt.diagnostic?.title.toLowerCase().includes(q) ?? false) ||
+          (pkt.diagnostic?.cause.toLowerCase().includes(q) ?? false) ||
           String(pkt.srcPort).includes(q) ||
           String(pkt.dstPort).includes(q) ||
           String(pkt.id).includes(q)
@@ -298,7 +305,7 @@ export default function App() {
         <div className="bg-rose-950/50 border-b border-rose-800/60 px-6 py-2.5 text-xs text-rose-200 flex items-center justify-between">
           <span>
             Sniffer daemon unreachable at <code className="font-mono text-rose-100">{WS_URL}</code>.
-            Start <code className="font-mono text-rose-100">sudo python3 sniffer.py</code> to begin
+            Start <code className="font-mono text-rose-100">sudo .venv/bin/python backend/sniffer.py</code> to begin
             capturing NIC frames.
           </span>
           <span className="font-mono text-rose-400">Auto-retrying...</span>
@@ -339,7 +346,7 @@ export default function App() {
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
             <div className="text-xs text-slate-400 mb-1">FLAGGED EVENTS</div>
             <div className="text-2xl font-bold font-mono text-rose-400">{stats.anomalies}</div>
-            <div className="text-xs text-slate-400 mt-1">TCP RST, FIN, DNS errors, ICMP</div>
+            <div className="text-xs text-slate-400 mt-1">Click any highlighted row for cause</div>
           </div>
         </section>
 
@@ -427,7 +434,7 @@ export default function App() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter by IP, port, protocol, or summary (e.g., 443, 192.168, DNS, SYN)..."
+            placeholder="Filter by IP, port, protocol, error cause, or summary (e.g., RST, NXDOMAIN, 443)..."
             className="flex-1 min-w-[240px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500"
           />
 
@@ -467,7 +474,7 @@ export default function App() {
         {/* Packet Table + Frame Dissector */}
         <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
+            <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-950 text-slate-400 font-mono uppercase sticky top-0 z-10 border-b border-slate-800">
                   <tr>
@@ -477,7 +484,7 @@ export default function App() {
                     <th className="py-2.5 px-3">Destination</th>
                     <th className="py-2.5 px-3">Protocol</th>
                     <th className="py-2.5 px-3 text-right">Bytes</th>
-                    <th className="py-2.5 px-3">Info</th>
+                    <th className="py-2.5 px-3">Info & Diagnostics</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -493,15 +500,20 @@ export default function App() {
                       const rowClass = isSelected
                         ? 'bg-cyan-500/15'
                         : pkt.severity === 'error'
-                        ? 'bg-rose-950/30 hover:bg-rose-950/50'
+                        ? 'bg-rose-950/35 hover:bg-rose-950/55'
                         : pkt.severity === 'warning'
-                        ? 'bg-amber-950/20 hover:bg-amber-950/40'
+                        ? 'bg-amber-950/25 hover:bg-amber-950/45'
                         : 'hover:bg-slate-800/50';
 
                       return (
                         <tr
                           key={pkt.id}
                           onClick={() => setSelectedPacketId(pkt.id)}
+                          title={
+                            pkt.diagnostic
+                              ? `${pkt.diagnostic.title}: ${pkt.diagnostic.cause}`
+                              : undefined
+                          }
                           className={`cursor-pointer transition-colors ${rowClass}`}
                         >
                           <td className="py-2 px-3 text-slate-400">{pkt.id}</td>
@@ -526,8 +538,17 @@ export default function App() {
                             </span>
                           </td>
                           <td className="py-2 px-3 text-right text-slate-300">{pkt.length}</td>
-                          <td className="py-2 px-3 text-slate-300 truncate max-w-[280px]">
-                            {pkt.info}
+                          <td className="py-2 px-3 text-slate-300 max-w-[300px]">
+                            <div className="truncate">{pkt.info}</div>
+                            {pkt.diagnostic && (
+                              <div
+                                className={`text-[11px] font-sans truncate mt-0.5 ${
+                                  pkt.severity === 'error' ? 'text-rose-300' : 'text-amber-300'
+                                }`}
+                              >
+                                {pkt.severity === 'error' ? '✕' : '⚠'} {pkt.diagnostic.title}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );
@@ -570,6 +591,34 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Diagnostic Root-Cause Callout for Warnings & Errors */}
+                {selectedPacket.diagnostic && (
+                  <div
+                    className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                      selectedPacket.severity === 'error'
+                        ? 'bg-rose-950/40 border-rose-500/40 text-rose-100'
+                        : 'bg-amber-950/35 border-amber-500/40 text-amber-100'
+                    }`}
+                  >
+                    <div
+                      className={`font-semibold flex items-center gap-1.5 ${
+                        selectedPacket.severity === 'error' ? 'text-rose-300' : 'text-amber-300'
+                      }`}
+                    >
+                      <span>{selectedPacket.severity === 'error' ? '✕ ERROR:' : '⚠ WARNING:'}</span>
+                      <span>{selectedPacket.diagnostic.title}</span>
+                    </div>
+                    <p className="leading-relaxed text-slate-200">
+                      <span className="font-semibold text-white">Usual Cause: </span>
+                      {selectedPacket.diagnostic.cause}
+                    </p>
+                    <p className="leading-relaxed text-slate-300 text-[11px] pt-0.5 border-t border-white/10">
+                      <span className="font-semibold text-slate-200">Next Check: </span>
+                      {selectedPacket.diagnostic.hint}
+                    </p>
+                  </div>
+                )}
+
                 {inspectorTab === 'headers' ? (
                   <div className="space-y-3 text-xs font-mono">
                     <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1.5">
@@ -605,7 +654,7 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-[11px] leading-relaxed text-slate-300 overflow-x-auto max-h-[340px]">
+                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-[11px] leading-relaxed text-slate-300 overflow-x-auto max-h-[300px]">
                     {formatHexLines(selectedPacket.rawBytes).map((line, i) => (
                       <div key={i} className="whitespace-pre">
                         {line}
@@ -616,7 +665,7 @@ export default function App() {
               </div>
             ) : (
               <div className="h-full flex items-center justify-center text-xs text-slate-500 py-16">
-                Select any frame from the table to inspect decoded headers and raw bytes.
+                Select any frame from the table to inspect decoded headers and diagnostics.
               </div>
             )}
 
