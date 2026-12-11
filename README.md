@@ -133,7 +133,7 @@ Whenever the backend dissector detects an anomalous frame, it highlights the row
 
 ### 1. Clone the Repository
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/JayanthK567/Network-Analyzer-
 cd network-analyzer
 ```
 
